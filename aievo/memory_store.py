@@ -128,9 +128,89 @@ class MemoryStore:
             "metadata": metadata or {},
         }
 
+    def add_with_id(
+        self,
+        memory_id: str,
+        text: str,
+        kind: str = "observation",
+        source: str = "user",
+        tags: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+        created_at: float | None = None,
+    ) -> dict[str, Any]:
+        """Store an entry with an explicit id (used for idempotent sync).
+
+        Skips the insert if the id already exists, so re-syncing the same
+        payload from a peer never duplicates data.
+        """
+        exists = self._conn.execute(
+            "SELECT 1 FROM memories WHERE id = ?", (memory_id,)
+        ).fetchone()
+        if exists:
+            return self.get(memory_id)  # type: ignore[return-value]
+        timestamp = created_at if created_at is not None else _now()
+        self._conn.execute(
+            """
+            INSERT INTO memories (id, text, kind, source, tags, created_at, metadata)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                memory_id,
+                text,
+                kind,
+                source,
+                json.dumps(tags or [], ensure_ascii=False),
+                timestamp,
+                json.dumps(metadata or {}, ensure_ascii=False),
+            ),
+        )
+        self._conn.commit()
+        return {
+            "id": memory_id,
+            "text": text,
+            "kind": kind,
+            "source": source,
+            "tags": tags or [],
+            "created_at": timestamp,
+            "metadata": metadata or {},
+        }
+
+    def has_memory(self, memory_id: str) -> bool:
+        """Return True if a memory with this id already exists."""
+        return (
+            self._conn.execute("SELECT 1 FROM memories WHERE id = ?", (memory_id,)).fetchone()
+            is not None
+        )
+
+    def has_correction(self, correction_id: str) -> bool:
+        """Return True if a correction with this id already exists."""
+        return (
+            self._conn.execute("SELECT 1 FROM corrections WHERE id = ?", (correction_id,)).fetchone()
+            is not None
+        )
+
     def record_cycle_fact(self, text: str, tags: list[str] | None = None) -> dict[str, Any]:
         """Record the outcome of a reasoning cycle as a memory entry."""
         return self.add(text, kind="cycle_fact", source="core", tags=tags or ["cycle"])
+
+    def record_correction_with_id(
+        self, correction_id: str, original: str, corrected: str, reason: str = ""
+    ) -> dict[str, Any]:
+        """Record a correction with an explicit id (idempotent for sync)."""
+        if self.has_correction(correction_id):
+            row = self._conn.execute(
+                "SELECT * FROM corrections WHERE id = ?", (correction_id,)
+            ).fetchone()
+            return self._row_to_dict(row)  # type: ignore[return-value]
+        self._conn.execute(
+            """
+            INSERT INTO corrections (id, original, corrected, reason, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (correction_id, original, corrected, reason, _now()),
+        )
+        self._conn.commit()
+        return {"id": correction_id, "original": original, "corrected": corrected, "reason": reason}
 
     def record_correction(self, original: str, corrected: str, reason: str = "") -> dict[str, Any]:
         """Store a correction so the core can avoid repeating a mistake."""

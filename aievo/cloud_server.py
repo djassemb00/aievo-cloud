@@ -60,6 +60,19 @@ class ImportRequest(BaseModel):
     payload: dict
 
 
+class DeviceSyncRequest(BaseModel):
+    """A device pushes its locally-learned state to the primary (server)."""
+
+    device_id: str = Field("unknown", max_length=120)
+    payload: dict  # An export produced by SingularityCore.export_state()
+
+
+class ConflictRequest(BaseModel):
+    memory_id: str = Field(..., min_length=1)
+    server_text: str = Field(..., min_length=1)
+    device_text: str = Field(..., min_length=1)
+
+
 # ---------------------------------------------------------------------------
 # Read endpoints
 # ---------------------------------------------------------------------------
@@ -142,6 +155,45 @@ def export():
 def import_state(request: ImportRequest):
     """Import a state snapshot produced by /export."""
     return core.import_state(request.payload)
+
+
+@app.get("/sync/state")
+def sync_state():
+    """Return the server's authoritative export for a device to pull."""
+    return core.export_state()
+
+
+@app.post("/sync/push", dependencies=[Depends(require_api_token)])
+def sync_push(request: DeviceSyncRequest):
+    """Merge a device's locally-learned state into the primary core.
+
+    The server is the source of truth: device-originated memories and
+    corrections are merged idempotently, then the authoritative state is
+    returned so the device can reconcile in the same round-trip.
+    """
+    from sync import SyncManager
+
+    # The primary core is ``core``; the device payload is merged in as a
+    # transient secondary so the same idempotent logic is reused.
+    device = core.export_state()  # current authoritative state
+    result = SyncManager.merge_payload(core, request.payload, request.device_id)
+    return {
+        "device_id": request.device_id,
+        "merged": result,
+        "authoritative": device,
+    }
+
+
+@app.post("/sync/resolve", dependencies=[Depends(require_api_token)])
+def sync_resolve(request: ConflictRequest):
+    """Resolve a conflicting memory, keeping the server's version."""
+    from sync import SyncManager
+
+    manager = SyncManager(core, core)  # primary-only resolution
+    winner = manager.resolve_conflict(
+        request.memory_id, request.server_text, request.device_text
+    )
+    return {"memory_id": request.memory_id, "resolved_to": winner}
 
 
 if __name__ == "__main__":

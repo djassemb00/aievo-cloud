@@ -212,6 +212,21 @@ class SingularityCore:
         self.state.skills_learned = len(skills)
         return skill
 
+    def _import_skill(self, skill: dict[str, Any]) -> dict[str, Any]:
+        """Import a skill from a peer, preserving its stable id (idempotent)."""
+        existing_ids = {s.get("id") for s in self._load_skills()}
+        if skill.get("id") and skill["id"] in existing_ids:
+            return skill
+        skills = self._load_skills()
+        skills = [s for s in skills if s.get("trigger") != skill.get("trigger")]
+        skills.append(skill)
+        self._skills_index().parent.mkdir(parents=True, exist_ok=True)
+        self._skills_index().write_text(
+            json.dumps(skills, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        self.state.skills_learned = len(skills)
+        return skill
+
     def _load_skills(self) -> list[dict[str, Any]]:
         index_path = self._skills_index()
         if not index_path.exists():
