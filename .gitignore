@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Virtual environment
+.venv/
+venv/
+
+# Runtime data (memory, logs, skills) — never commit state
+aievo/runtime/
+runtime/
+
+# Env & secrets
+.env
+*.sqlite3
+*.sqlite3-*
+
+# OS / editor
+.DS_Store
+.idea/

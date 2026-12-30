@@ -1,0 +1,277 @@
+"""Persistent memory for the AI EVO core.
+
+Memory is the substrate of learning: every observation, fact, cycle outcome
+and correction is stored here. Retrieval uses SQLite FTS5 full-text search,
+which handles Arabic and English text directly, plus simple metadata filters.
+
+The store is deliberately small and dependency-free (only the Python
+``sqlite3`` module) so it runs identically on a phone and in the cloud.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+from config import memory_path
+
+
+def _now() -> float:
+    return time.time()
+
+
+class MemoryStore:
+    """A durable store of experiences, facts and corrections."""
+
+    def __init__(self, db_path: Path | str | None = None) -> None:
+        if db_path is None:
+            db_path = memory_path() / "evo_memory.sqlite3"
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._init_schema()
+
+    # ------------------------------------------------------------------ #
+    # Schema
+    # ------------------------------------------------------------------ #
+    def _init_schema(self) -> None:
+        self._conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS memories (
+                id          TEXT PRIMARY KEY,
+                text        TEXT NOT NULL,
+                kind        TEXT NOT NULL DEFAULT 'observation',
+                source      TEXT NOT NULL DEFAULT 'user',
+                tags        TEXT NOT NULL DEFAULT '[]',
+                created_at  REAL NOT NULL,
+                metadata    TEXT NOT NULL DEFAULT '{}'
+            );
+
+            CREATE TABLE IF NOT EXISTS corrections (
+                id          TEXT PRIMARY KEY,
+                original    TEXT NOT NULL,
+                corrected   TEXT NOT NULL,
+                reason      TEXT NOT NULL DEFAULT '',
+                created_at  REAL NOT NULL
+            );
+
+            CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+                text, content='memories', content_rowid='rowid'
+            );
+
+            CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
+                INSERT INTO memories_fts(rowid, text)
+                VALUES (new.rowid, new.text);
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON memories BEGIN
+                INSERT INTO memories_fts(memories_fts, rowid, text)
+                VALUES ('delete', old.rowid, old.text);
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
+                INSERT INTO memories_fts(memories_fts, rowid, text)
+                VALUES ('delete', old.rowid, old.text);
+                INSERT INTO memories_fts(rowid, text)
+                VALUES (new.rowid, new.text);
+            END;
+
+            CREATE INDEX IF NOT EXISTS idx_memories_kind ON memories(kind);
+            CREATE INDEX IF NOT EXISTS idx_memories_created ON memories(created_at DESC);
+            """
+        )
+        self._conn.commit()
+
+    # ------------------------------------------------------------------ #
+    # Write
+    # ------------------------------------------------------------------ #
+    def add(
+        self,
+        text: str,
+        kind: str = "observation",
+        source: str = "user",
+        tags: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Store a single memory entry and return its record."""
+        memory_id = uuid.uuid4().hex[:12]
+        created_at = _now()
+        self._conn.execute(
+            """
+            INSERT INTO memories (id, text, kind, source, tags, created_at, metadata)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                memory_id,
+                text,
+                kind,
+                source,
+                json.dumps(tags or [], ensure_ascii=False),
+                created_at,
+                json.dumps(metadata or {}, ensure_ascii=False),
+            ),
+        )
+        self._conn.commit()
+        return {
+            "id": memory_id,
+            "text": text,
+            "kind": kind,
+            "source": source,
+            "tags": tags or [],
+            "created_at": created_at,
+            "metadata": metadata or {},
+        }
+
+    def record_cycle_fact(self, text: str, tags: list[str] | None = None) -> dict[str, Any]:
+        """Record the outcome of a reasoning cycle as a memory entry."""
+        return self.add(text, kind="cycle_fact", source="core", tags=tags or ["cycle"])
+
+    def record_correction(self, original: str, corrected: str, reason: str = "") -> dict[str, Any]:
+        """Store a correction so the core can avoid repeating a mistake."""
+        correction_id = uuid.uuid4().hex[:12]
+        self._conn.execute(
+            """
+            INSERT INTO corrections (id, original, corrected, reason, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (correction_id, original, corrected, reason, _now()),
+        )
+        self._conn.commit()
+        return {
+            "id": correction_id,
+            "original": original,
+            "corrected": corrected,
+            "reason": reason,
+        }
+
+    # ------------------------------------------------------------------ #
+    # Read
+    # ------------------------------------------------------------------ #
+    def search(self, query: str, limit: int = 10, kind: str | None = None) -> list[dict[str, Any]]:
+        """Full-text search over memory with optional kind filter."""
+        if not query or not query.strip():
+            return self.recent(limit, kind=kind)
+
+        # Escape FTS5 special characters in user input.
+        safe_query = self._escape_fts(query.strip())
+        sql = [
+            "SELECT m.*, bm25(memories_fts) AS score",
+            "FROM memories_fts",
+            "JOIN memories m ON m.rowid = memories_fts.rowid",
+            "WHERE memories_fts MATCH ?",
+        ]
+        params: list[Any] = [safe_query]
+        if kind:
+            sql.append("AND m.kind = ?")
+            params.append(kind)
+        sql.append("ORDER BY score ASC LIMIT ?")
+        params.append(limit)
+        rows = self._conn.execute(" ".join(sql), params).fetchall()
+        return [self._row_to_dict(r, with_score=True) for r in rows]
+
+    def recent(self, limit: int = 10, kind: str | None = None) -> list[dict[str, Any]]:
+        """Return the most recent entries, optionally filtered by kind."""
+        sql = "SELECT * FROM memories"
+        params: list[Any] = []
+        if kind:
+            sql += " WHERE kind = ?"
+            params.append(kind)
+        sql += " ORDER BY created_at DESC LIMIT ?"
+        params.append(limit)
+        rows = self._conn.execute(sql, params).fetchall()
+        return [self._row_to_dict(r) for r in rows]
+
+    def recall(self, query: str, limit: int = 8) -> list[dict[str, Any]]:
+        """Recall the most relevant memories for a prompt (RAG context)."""
+        return self.search(query, limit=limit)
+
+    def corrections(self, limit: int = 10) -> list[dict[str, Any]]:
+        """Return recent corrections (the mistakes the core must not repeat)."""
+        rows = self._conn.execute(
+            "SELECT * FROM corrections ORDER BY created_at DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [self._row_to_dict(r) for r in rows]
+
+    def get(self, memory_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
+        return self._row_to_dict(row) if row else None
+
+    def stats(self) -> dict[str, Any]:
+        """Return aggregate statistics about the memory store."""
+        total = self._conn.execute("SELECT COUNT(*) AS c FROM memories").fetchone()["c"]
+        by_kind = {
+            r["kind"]: r["c"]
+            for r in self._conn.execute(
+                "SELECT kind, COUNT(*) AS c FROM memories GROUP BY kind"
+            ).fetchall()
+        }
+        corrections = self._conn.execute("SELECT COUNT(*) AS c FROM corrections").fetchone()["c"]
+        return {
+            "entries": total,
+            "by_kind": by_kind,
+            "corrections": corrections,
+            "backend": "sqlite-fts5",
+            "path": str(self.db_path),
+        }
+
+    def clear(self) -> int:
+        """Delete all memory entries (used by tests/reset; returns count)."""
+        count = self._conn.execute("SELECT COUNT(*) AS c FROM memories").fetchone()["c"]
+        self._conn.execute("DELETE FROM memories")
+        self._conn.execute("DELETE FROM corrections")
+        self._conn.commit()
+        return count
+
+    # ------------------------------------------------------------------ #
+    # Helpers
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _escape_fts(query: str) -> str:
+        """Build an OR query of quoted tokens.
+
+        Full-text search uses OR (any token may match) and bm25 ranking,
+        which suits natural-language recall: a query like
+        "ما وضع العقدة" still matches documents containing "العقدة".
+        """
+        cleaned = query.replace('"', " ").strip()
+        if not cleaned:
+            return ""
+        tokens = [t for t in cleaned.split() if t]
+        return " OR ".join(f'"{t}"' for t in tokens)
+
+    @staticmethod
+    def _row_to_dict(row: sqlite3.Row, with_score: bool = False) -> dict[str, Any]:
+        keys = row.keys()
+        data: dict[str, Any] = {"id": row["id"], "created_at": row["created_at"]}
+        # Columns that exist on the memories table.
+        for col in ("text", "kind", "source"):
+            if col in keys:
+                data[col] = row[col]
+        data["tags"] = json.loads(row["tags"]) if "tags" in keys else []
+        data["metadata"] = json.loads(row["metadata"]) if "metadata" in keys else {}
+        # Columns that exist on the corrections table.
+        if "original" in keys:
+            data.update(
+                {
+                    "original": row["original"],
+                    "corrected": row["corrected"],
+                    "reason": row["reason"],
+                }
+            )
+        if with_score and "score" in keys:
+            data["score"] = row["score"]
+        return data
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def get_memory_store(db_path: Path | str | None = None) -> MemoryStore:
+    """Return a memory store, honouring an optional explicit path."""
+    return MemoryStore(db_path)
