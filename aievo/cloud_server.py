@@ -196,6 +196,35 @@ def sync_resolve(request: ConflictRequest):
     return {"memory_id": request.memory_id, "resolved_to": winner}
 
 
+@app.get("/backup/provider")
+def backup_provider():
+    """Report which backup provider is configured."""
+    from backup import get_backup_manager
+
+    manager = get_backup_manager()
+    return {"provider": manager.provider, "backup_dir": str(manager.backup_dir)}
+
+
+@app.post("/backup", dependencies=[Depends(require_api_token)])
+def run_backup():
+    """Export the core state and upload it to the configured cloud backup."""
+    from backup import get_backup_manager
+
+    manager = get_backup_manager()
+    payload = core.export_state()
+    result = manager.backup(payload, label="server")
+    return {"backup": result, "stats": core.memory.stats()}
+
+
+@app.get("/backup/latest")
+def latest_backup():
+    """Return metadata about the most recent backup, if any."""
+    from backup import get_backup_manager
+
+    manager = get_backup_manager()
+    return {"latest": manager.latest_backup()}
+
+
 if __name__ == "__main__":
     import uvicorn
 

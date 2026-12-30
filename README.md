@@ -12,8 +12,11 @@
 | `aievo/brain.py` | محول النموذج: محاكاة / Ollama محلي / OpenAI / Gemini |
 | `aievo/singularity_core.py` | النواة: حلقة تعلم، ذاكرة، استنتاج، توقع، تطور |
 | `aievo/cloud_server.py` | خادم FastAPI — الواجهة التي يتصل بها التطبيق |
+| `aievo/storage.py` | طبقة تخزين مجردة: SQLite (محلي) أو Supabase (سحابي) |
+| `aievo/backup.py` | النسخ الاحتياطية إلى Google Drive / OneDrive / محلي |
+| `aievo/supabase_schema.sql` | مخطط جداول Supabase (ذاكرة، تصحيحات، مهارات، حالة) |
 | `aievo/sync.py` | المزامنة بين النواة الرئيسية (خادم) والثانوية (جهاز) |
-| `aievo/tests/` | 21 اختباراً تغطي الذاكرة، الاستدلال، التعلم، التطور، المزامنة |
+| `aievo/tests/` | 28 اختباراً تغطي الذاكرة، الاستدلال، التعلم، التطور، المزامنة، التخزين، النسخ |
 
 ## كيف يتعلّم ويتطور
 
@@ -34,6 +37,34 @@
 - الخادم **يرسل** حالته المعتمدة (ذاكرة + مهارات) إلى الجهاز.
 - **النزاعات** تُحلّ لصالح الخادم (مصدر الحقيقة).
 - المزامنة **تكرارية**: نفس المعلومة لا تُكرر حتى لو استُدعيت مراراً.
+
+## التخزين (SQLite أو Supabase)
+
+النواة لا تهتم أين تُخزّن — تتحكم فيها متغير واحد `AIEVO_STORAGE`:
+
+- **`sqlite`** (افتراضي): ملفات محلية على الهاتف أو قرص الخادم. يعمل فوراً بلا حسابات.
+- **`supabase`**: تخزين مركزي على PostgreSQL عبر PostgREST، مصدر الحقيقة للمزامنة متعددة الأجهزة.
+
+```bash
+# Supabase (أساس التشغيل المركزي)
+export AIEVO_STORAGE=supabase
+export AIEVO_SUPABASE_URL=https://xxx.supabase.co
+export AIEVO_SUPABASE_KEY=yyy
+# نفّذ aievo/supabase_schema.sql في مشروع Supabase أولاً
+```
+
+## النسخ الاحتياطية (Google Drive / OneDrive)
+
+بعد كل نسخة، يمكن رفع ال export إلى سحابة:
+
+```bash
+export AIEVO_BACKUP_PROVIDER=google_drive   # أو onedrive
+export AIEVO_GOOGLE_TOKEN=...               # OAuth token
+# أو OneDrive
+export AIEVO_ONEDRIVE_TOKEN=...
+```
+
+واجهة `POST /backup` ترفع نسخة كاملة من النواة إلى المزوّد المختار. الوضع الافتراضي `local` يرفع إلى مجلد محلي (للاختبار).
 
 ## التشغيل
 
@@ -73,11 +104,14 @@ export AIEVO_GEMINI_API_KEY=...
 | `GET /sync/state` | الحالة المعتمدة التي يسحبها الجهاز |
 | `POST /sync/push` | الجهاز يدفع ما تعلّمه محلياً إلى الخادم |
 | `POST /sync/resolve` | حل نزاع لصالح نص الخادم |
+| `GET /backup/provider` | المزوّد المختار للنسخة الاحتياطية |
+| `POST /backup` | رفع نسخة كاملة من النواة إلى السحابة |
+| `GET /backup/latest` | آخر نسخة احتياطية |
 
 ## الاختبارات
 
 ```bash
-.venv/bin/python -m pytest aievo/tests -q   # 21 passed
+.venv/bin/python -m pytest aievo/tests -q   # 28 passed
 ```
 
 ## الوضع الحالي

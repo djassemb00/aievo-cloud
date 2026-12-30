@@ -2,7 +2,8 @@
 
 This is the heart of the system. It ties together:
 
-  - a :class:`~memory_store.MemoryStore` (durable, searchable memory),
+  - a :class:`~storage.StorageBackend` (durable, searchable storage — local
+    SQLite by default, or Supabase for central multi-device storage),
   - a :class:`~brain.SovereignBrain` (a small bilingual language model),
 
 and adds the behaviour that makes it *learn and evolve*:
@@ -14,21 +15,21 @@ and adds the behaviour that makes it *learn and evolve*:
   * the whole state can be **exported** so an Android client can reload it.
 
 The core is deliberately synchronous and small so it behaves identically on a
-phone (Termux) and in the cloud.
+phone (Termux) and in the cloud — and identically against SQLite or Supabase,
+because it only ever talks to the storage abstraction.
 """
 
 from __future__ import annotations
 
-import json
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from brain import BrainUnavailableError, SovereignBrain, get_brain
-from config import get_base_path, skills_path
-from memory_store import MemoryStore, get_memory_store
+from brain import SovereignBrain, get_brain
+from config import get_base_path
+from storage import StorageBackend, get_storage_backend
 
 
 @dataclass
@@ -73,36 +74,30 @@ class SingularityCore:
     def __init__(
         self,
         base_path: Path | str | None = None,
-        memory: MemoryStore | None = None,
+        storage: StorageBackend | None = None,
         brain: SovereignBrain | None = None,
     ) -> None:
         self.base_path = Path(base_path) if base_path else get_base_path()
         self.base_path.mkdir(parents=True, exist_ok=True)
-        self.memory = memory or get_memory_store(self.base_path / "memory" / "evo_memory.sqlite3")
+        # ``memory`` is exposed as an alias for the storage backend so the
+        # rest of the code (and sync) can keep using ``core.memory``.
+        self.storage = storage or get_storage_backend(base_path=self.base_path)
+        self.memory = self.storage
         self.brain = brain or get_brain()
         self.state = self._load_state()
 
     # ------------------------------------------------------------------ #
     # State
     # ------------------------------------------------------------------ #
-    def _state_path(self) -> Path:
-        return self.base_path / "sovereign_state.json"
-
     def _load_state(self) -> EvolutionState:
-        path = self._state_path()
-        if path.exists():
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                return EvolutionState(**{k: data.get(k) for k in EvolutionState.__dataclass_fields__})
-            except (json.JSONDecodeError, TypeError):
-                pass
+        data = self.storage.load_state() or {}
+        if data:
+            return EvolutionState(**{k: data.get(k) for k in EvolutionState.__dataclass_fields__})
         return EvolutionState()
 
     def _save_state(self) -> None:
         self.state.updated_at = time.time()
-        self._state_path().write_text(
-            json.dumps(self.state.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        self.storage.save_state(self.state.to_dict())
 
     # ------------------------------------------------------------------ #
     # Reasoning
@@ -188,53 +183,17 @@ class SingularityCore:
     # ------------------------------------------------------------------ #
     SKILL_THRESHOLD = 3
 
-    def _skills_dir(self) -> Path:
-        return skills_path() if not self.base_path else self.base_path / "skills"
-
-    def _skills_index(self) -> Path:
-        return self._skills_dir() / "skills.json"
-
     def _save_skill(self, trigger: str, response: str) -> dict[str, Any]:
-        index_path = self._skills_index()
-        skills = self._load_skills()
-        # Deduplicate by trigger.
-        skills = [s for s in skills if s.get("trigger") != trigger]
-        skill = {
-            "id": uuid.uuid4().hex[:10],
-            "trigger": trigger,
-            "response": response,
-            "learned_at": time.time(),
-            "source": "evolved",
-        }
-        skills.append(skill)
-        index_path.parent.mkdir(parents=True, exist_ok=True)
-        index_path.write_text(json.dumps(skills, ensure_ascii=False, indent=2), encoding="utf-8")
-        self.state.skills_learned = len(skills)
+        skill = self.storage.save_skill(trigger, response)
+        self.state.skills_learned = len(self.storage.list_skills())
         return skill
 
     def _import_skill(self, skill: dict[str, Any]) -> dict[str, Any]:
         """Import a skill from a peer, preserving its stable id (idempotent)."""
-        existing_ids = {s.get("id") for s in self._load_skills()}
-        if skill.get("id") and skill["id"] in existing_ids:
-            return skill
-        skills = self._load_skills()
-        skills = [s for s in skills if s.get("trigger") != skill.get("trigger")]
-        skills.append(skill)
-        self._skills_index().parent.mkdir(parents=True, exist_ok=True)
-        self._skills_index().write_text(
-            json.dumps(skills, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        self.state.skills_learned = len(skills)
-        return skill
+        return self.storage.import_skill(skill)
 
     def _load_skills(self) -> list[dict[str, Any]]:
-        index_path = self._skills_index()
-        if not index_path.exists():
-            return []
-        try:
-            return json.loads(index_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            return []
+        return self.storage.list_skills()
 
     def _match_skill(self, prompt: str) -> str | None:
         """Return a learned skill's id if its trigger appears in the prompt."""
@@ -316,11 +275,8 @@ class SingularityCore:
                 correction.get("reason", ""),
             )
         skills = payload.get("skills", [])
-        if skills:
-            self._skills_index().parent.mkdir(parents=True, exist_ok=True)
-            self._skills_index().write_text(
-                json.dumps(skills, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
+        for skill in skills:
+            self.storage.import_skill(skill)
         self._save_state()
         return {"imported_memories": added, "imported_skills": len(skills)}
 
