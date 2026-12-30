@@ -14,9 +14,10 @@
 | `aievo/cloud_server.py` | خادم FastAPI — الواجهة التي يتصل بها التطبيق |
 | `aievo/storage.py` | طبقة تخزين مجردة: SQLite (محلي) أو Supabase (سحابي) |
 | `aievo/backup.py` | النسخ الاحتياطية إلى Google Drive / OneDrive / محلي |
-| `aievo/supabase_schema.sql` | مخطط جداول Supabase (ذاكرة، تصحيحات، مهارات، حالة) |
+| `aievo/commands.py` | نظام الأوامر: الخادم يصدر، الجهاز يستقبل ويؤكد |
+| `aievo/supabase_schema.sql` | مخطط جداول Supabase (ذاكرة، تصحيحات، مهارات، حالة، أوامر) |
 | `aievo/sync.py` | المزامنة بين النواة الرئيسية (خادم) والثانوية (جهاز) |
-| `aievo/tests/` | 28 اختباراً تغطي الذاكرة، الاستدلال، التعلم، التطور، المزامنة، التخزين، النسخ |
+| `aievo/tests/` | 34 اختباراً تغطي الذاكرة، الاستدلال، التعلم، التطور، المزامنة، التخزين، النسخ، الأوامر |
 
 ## كيف يتعلّم ويتطور
 
@@ -66,6 +67,15 @@ export AIEVO_ONEDRIVE_TOKEN=...
 
 واجهة `POST /backup` ترفع نسخة كاملة من النواة إلى المزوّد المختار. الوضع الافتراضي `local` يرفع إلى مجلد محلي (للاختبار).
 
+## نظام الأوامر (التحديث التلقائي عند الأمر)
+
+الخادم يصدر أمراً، الجهاز يستقبله ويُطبّقه ويؤكده — وهو ما يمكّن «التحديث التلقائي عند إعطاء أمر»:
+
+- **الخادم**: `POST /commands/issue` يرسل أمراً (`SYNC`، `UPDATE`، `PULL_STATE`، `NEW_TASK`).
+- **الجهاز**: `GET /commands/poll` يستقبل الأوامر المعلقة، ينفذها، ثم `POST /commands/ack` يؤكد.
+
+الأوامر تسري عبر طبقة التخزين (SQLite أو Supabase)، فتكون مركزية ومزامنة.
+
 ## التشغيل
 
 ```bash
@@ -107,11 +117,15 @@ export AIEVO_GEMINI_API_KEY=...
 | `GET /backup/provider` | المزوّد المختار للنسخة الاحتياطية |
 | `POST /backup` | رفع نسخة كاملة من النواة إلى السحابة |
 | `GET /backup/latest` | آخر نسخة احتياطية |
+| `POST /commands/issue` | الخادم يصدر أمراً لجهاز |
+| `GET /commands/poll` | الجهاز يستقبل أوامر معلقة |
+| `POST /commands/ack` | الجهاز يؤكد تنفيذ الأمر |
+| `GET /commands` | عرض الأوامر (من جهة الخادم) |
 
 ## الاختبارات
 
 ```bash
-.venv/bin/python -m pytest aievo/tests -q   # 28 passed
+.venv/bin/python -m pytest aievo/tests -q   # 34 passed
 ```
 
 ## الوضع الحالي

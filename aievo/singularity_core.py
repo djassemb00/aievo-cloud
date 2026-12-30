@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from brain import SovereignBrain, get_brain
+from commands import CommandStore
 from config import get_base_path
 from storage import StorageBackend, get_storage_backend
 
@@ -83,6 +84,7 @@ class SingularityCore:
         # rest of the code (and sync) can keep using ``core.memory``.
         self.storage = storage or get_storage_backend(base_path=self.base_path)
         self.memory = self.storage
+        self.commands = CommandStore(self.storage)
         self.brain = brain or get_brain()
         self.state = self._load_state()
 

@@ -73,6 +73,18 @@ class ConflictRequest(BaseModel):
     device_text: str = Field(..., min_length=1)
 
 
+class CommandRequest(BaseModel):
+    device_id: str = Field(..., min_length=1, max_length=120)
+    type: str = Field("SYNC", max_length=40)
+    payload: dict = Field(default_factory=dict)
+
+
+class AcknowledgeRequest(BaseModel):
+    command_id: str = Field(..., min_length=1)
+    status: str = Field("executed", max_length=40)
+    result: str = Field("", max_length=2000)
+
+
 # ---------------------------------------------------------------------------
 # Read endpoints
 # ---------------------------------------------------------------------------
@@ -223,6 +235,37 @@ def latest_backup():
 
     manager = get_backup_manager()
     return {"latest": manager.latest_backup()}
+
+
+# ---------------------------------------------------------------------------
+# Commands (server issues, device polls and acknowledges)
+# ---------------------------------------------------------------------------
+@app.post("/commands/issue", dependencies=[Depends(require_api_token)])
+def issue_command(request: CommandRequest):
+    """Queue a command for a device."""
+    command = core.commands.issue(request.device_id, request.type, request.payload)
+    return {"command": command}
+
+
+@app.get("/commands")
+def list_commands(status: str | None = None, limit: int = 20):
+    """List commands (server-side view)."""
+    return {"commands": core.commands.list(limit=limit, status=status)}
+
+
+@app.get("/commands/poll")
+def poll_commands(device_id: str, limit: int = 10):
+    """A device polls for its pending commands."""
+    return {"commands": core.commands.poll(device_id, limit=limit)}
+
+
+@app.post("/commands/ack", dependencies=[Depends(require_api_token)])
+def acknowledge_command(request: AcknowledgeRequest):
+    """A device confirms a command was executed."""
+    result = core.commands.acknowledge(request.command_id, request.status, request.result)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Command not found")
+    return {"acknowledged": result}
 
 
 if __name__ == "__main__":

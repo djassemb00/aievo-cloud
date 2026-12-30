@@ -61,6 +61,20 @@ class MemoryStore:
                 created_at  REAL NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS commands (
+                id            TEXT PRIMARY KEY,
+                device_id     TEXT NOT NULL,
+                type          TEXT NOT NULL,
+                payload       TEXT NOT NULL DEFAULT '{}',
+                status        TEXT NOT NULL DEFAULT 'pending',
+                result        TEXT NOT NULL DEFAULT '',
+                created_at    REAL NOT NULL,
+                acknowledged_at REAL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_commands_device ON commands(device_id, status);
+            CREATE INDEX IF NOT EXISTS idx_commands_created ON commands(created_at DESC);
+
             CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
                 text, content='memories', content_rowid='rowid'
             );
@@ -277,6 +291,80 @@ class MemoryStore:
             "SELECT * FROM corrections ORDER BY created_at DESC LIMIT ?", (limit,)
         ).fetchall()
         return [self._row_to_dict(r) for r in rows]
+
+    # ------------------------------------------------------------------ #
+    # Commands (device update queue)
+    # ------------------------------------------------------------------ #
+    def issue_command(
+        self, device_id: str, type: str, payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Queue a command for a device (status=pending)."""
+        command_id = uuid.uuid4().hex[:12]
+        created_at = _now()
+        self._conn.execute(
+            """
+            INSERT INTO commands (id, device_id, type, payload, status, result, created_at)
+            VALUES (?, ?, ?, ?, 'pending', '', ?)
+            """,
+            (command_id, device_id, type, json.dumps(payload or {}, ensure_ascii=False), created_at),
+        )
+        self._conn.commit()
+        return {
+            "id": command_id,
+            "device_id": device_id,
+            "type": type,
+            "payload": payload or {},
+            "status": "pending",
+            "created_at": created_at,
+        }
+
+    def poll_commands(self, device_id: str, limit: int = 10) -> list[dict[str, Any]]:
+        """Return pending commands for a device, oldest first."""
+        rows = self._conn.execute(
+            "SELECT * FROM commands WHERE device_id = ? AND status = 'pending' "
+            "ORDER BY created_at ASC LIMIT ?",
+            (device_id, limit),
+        ).fetchall()
+        return [self._command_to_dict(r) for r in rows]
+
+    def acknowledge_command(
+        self, command_id: str, status: str = "executed", result: str = ""
+    ) -> dict[str, Any] | None:
+        """Mark a command executed/acknowledged. Returns None if not found."""
+        cursor = self._conn.execute(
+            "UPDATE commands SET status = ?, result = ?, acknowledged_at = ? WHERE id = ?",
+            (status, result, _now(), command_id),
+        )
+        self._conn.commit()
+        if cursor.rowcount == 0:
+            return None
+        row = self._conn.execute("SELECT * FROM commands WHERE id = ?", (command_id,)).fetchone()
+        return self._command_to_dict(row)
+
+    def list_commands(self, limit: int = 20, status: str | None = None) -> list[dict[str, Any]]:
+        """List commands, optionally filtered by status."""
+        if status:
+            rows = self._conn.execute(
+                "SELECT * FROM commands WHERE status = ? ORDER BY created_at DESC LIMIT ?",
+                (status, limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM commands ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._command_to_dict(r) for r in rows]
+
+    def _command_to_dict(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "device_id": row["device_id"],
+            "type": row["type"],
+            "payload": json.loads(row["payload"]) if row["payload"] else {},
+            "status": row["status"],
+            "result": row["result"],
+            "created_at": row["created_at"],
+            "acknowledged_at": row["acknowledged_at"],
+        }
 
     def get(self, memory_id: str) -> dict[str, Any] | None:
         row = self._conn.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()

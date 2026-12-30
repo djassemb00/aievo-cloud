@@ -99,6 +99,19 @@ class StorageBackend(ABC):
     @abstractmethod
     def save_state(self, state: dict[str, Any]) -> None: ...
 
+    # -- commands -------------------------------------------------------- #
+    @abstractmethod
+    def issue_command(self, device_id: str, type: str, payload: dict[str, Any] | None = None) -> dict[str, Any]: ...
+
+    @abstractmethod
+    def poll_commands(self, device_id: str, limit: int = 10) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
+    def acknowledge_command(self, command_id: str, status: str = "executed", result: str = "") -> dict[str, Any] | None: ...
+
+    @abstractmethod
+    def list_commands(self, limit: int = 20, status: str | None = None) -> list[dict[str, Any]]: ...
+
     # -- lifecycle ----------------------------------------------------- #
     @abstractmethod
     def clear(self) -> int: ...
@@ -214,6 +227,19 @@ class SqliteBackend(StorageBackend):
         self._state_path.write_text(
             json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+
+    # commands ---------------------------------------------------------- #
+    def issue_command(self, device_id, type, payload=None):
+        return self.memory.issue_command(device_id, type, payload)
+
+    def poll_commands(self, device_id, limit=10):
+        return self.memory.poll_commands(device_id, limit=limit)
+
+    def acknowledge_command(self, command_id, status="executed", result=""):
+        return self.memory.acknowledge_command(command_id, status=status, result=result)
+
+    def list_commands(self, limit=20, status=None):
+        return self.memory.list_commands(limit=limit, status=status)
 
     # lifecycle -------------------------------------------------------- #
     def clear(self):
@@ -426,6 +452,48 @@ class SupabaseBackend(StorageBackend):
             "POST", self._state_table,
             {"key": "evo", "value": json.dumps(state, ensure_ascii=False)},
         )
+
+    # -- commands -------------------------------------------------------- #
+    def issue_command(self, device_id, type, payload=None):
+        command_id = uuid.uuid4().hex[:12]
+        rows = self._request(
+            "POST", "evo_commands",
+            {"id": command_id, "device_id": device_id, "type": type,
+             "payload": json.dumps(payload or {}, ensure_ascii=False),
+             "status": "pending", "result": "", "created_at": time.time()},
+        )
+        return rows[0] if rows else {"id": command_id, "device_id": device_id, "type": type, "status": "pending"}
+
+    def poll_commands(self, device_id, limit=10):
+        return self._request(
+            "GET",
+            f"evo_commands?select=id,device_id,type,payload,status,result,created_at,acknowledged_at"
+            f"&device_id=eq.{device_id}&status=eq.pending&order=created_at.asc.limit={limit}",
+        )
+
+    def acknowledge_command(self, command_id, status="executed", result=""):
+        # Supabase PATCH via POST with Prefer: return=representation is limited;
+        # use an RPC-style upsert by replacing the row.
+        rows = self._request(
+            "GET", f"evo_commands?id=eq.{command_id}&select=id,device_id,type,payload,status,result,created_at,acknowledged_at"
+        )
+        if not rows:
+            return None
+        cmd = rows[0]
+        cmd["status"] = status
+        cmd["result"] = result
+        cmd["acknowledged_at"] = time.time()
+        self._request(
+            "PATCH", f"evo_commands?id=eq.{command_id}",
+            {"status": status, "result": result, "acknowledged_at": cmd["acknowledged_at"]},
+        )
+        return cmd
+
+    def list_commands(self, limit=20, status=None):
+        select = "id,device_id,type,payload,status,result,created_at,acknowledged_at"
+        if status:
+            return self._request("GET", f"evo_commands?select={select}&status=eq.{status}&order=created_at.desc.limit={limit}")
+        return self._request("GET", f"evo_commands?select={select}&order=created_at.desc.limit={limit}")
 
     # -- lifecycle ------------------------------------------------------ #
     def clear(self):
