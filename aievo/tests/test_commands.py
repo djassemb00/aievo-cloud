@@ -67,3 +67,34 @@ def test_command_store_over_backend(isolated_base):
     store = CommandStore(core.storage)
     cmd = store.issue("dev-9", "CUSTOM", {"x": 1})
     assert store.acknowledge(cmd["id"], result="done")["result"] == "done"
+
+
+def test_register_and_heartbeat_device(isolated_base):
+    core = _core(isolated_base)
+    device = core.memory.register_device("dev-1", "هاتف أحمد", "android")
+    assert device["device_id"] == "dev-1"
+    assert device["status"] == "online"
+    assert device["platform"] == "android"
+
+    # Heartbeat refreshes last_seen.
+    updated = core.memory.heartbeat("dev-1")
+    assert updated["status"] == "online"
+    assert updated["last_seen"] >= device["last_seen"]
+
+
+def test_list_and_get_device(isolated_base):
+    core = _core(isolated_base)
+    core.memory.register_device("dev-1", "A")
+    core.memory.register_device("dev-2", "B")
+    assert len(core.memory.list_devices()) == 2
+    assert core.memory.get_device("dev-1")["name"] == "A"
+    assert core.memory.get_device("missing") is None
+
+
+def test_device_registry_idempotent(isolated_base):
+    core = _core(isolated_base)
+    core.memory.register_device("dev-1", "first")
+    core.memory.register_device("dev-1", "second")
+    devices = core.memory.list_devices()
+    assert len(devices) == 1
+    assert devices[0]["name"] == "second"

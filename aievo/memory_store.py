@@ -75,6 +75,17 @@ class MemoryStore:
             CREATE INDEX IF NOT EXISTS idx_commands_device ON commands(device_id, status);
             CREATE INDEX IF NOT EXISTS idx_commands_created ON commands(created_at DESC);
 
+            CREATE TABLE IF NOT EXISTS devices (
+                device_id    TEXT PRIMARY KEY,
+                name         TEXT NOT NULL DEFAULT '',
+                platform     TEXT NOT NULL DEFAULT 'unknown',
+                last_seen    REAL NOT NULL,
+                registered_at REAL NOT NULL,
+                status       TEXT NOT NULL DEFAULT 'offline'
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_devices_last_seen ON devices(last_seen DESC);
+
             CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
                 text, content='memories', content_rowid='rowid'
             );
@@ -365,6 +376,67 @@ class MemoryStore:
             "created_at": row["created_at"],
             "acknowledged_at": row["acknowledged_at"],
         }
+
+    # ------------------------------------------------------------------ #
+    # Device registry
+    # ------------------------------------------------------------------ #
+    def register_device(
+        self, device_id: str, name: str = "", platform: str = "unknown"
+    ) -> dict[str, Any]:
+        """Register a device (or refresh it if already known)."""
+        now = _now()
+        self._conn.execute(
+            """
+            INSERT INTO devices (device_id, name, platform, last_seen, registered_at, status)
+            VALUES (?, ?, ?, ?, ?, 'online')
+            ON CONFLICT(device_id) DO UPDATE SET
+                name = excluded.name,
+                platform = excluded.platform,
+                last_seen = excluded.last_seen,
+                status = excluded.status
+            """,
+            (device_id, name, platform, now, now),
+        )
+        self._conn.commit()
+        return self.get_device(device_id)  # type: ignore[return-value]
+
+    def heartbeat(self, device_id: str) -> dict[str, Any] | None:
+        """Mark a device as online and refresh its last-seen time."""
+        self._conn.execute(
+            "UPDATE devices SET last_seen = ?, status = 'online' WHERE device_id = ?",
+            (_now(), device_id),
+        )
+        self._conn.commit()
+        return self.get_device(device_id)
+
+    def get_device(self, device_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute("SELECT * FROM devices WHERE device_id = ?", (device_id,)).fetchone()
+        if not row:
+            return None
+        return {
+            "device_id": row["device_id"],
+            "name": row["name"],
+            "platform": row["platform"],
+            "last_seen": row["last_seen"],
+            "registered_at": row["registered_at"],
+            "status": row["status"],
+        }
+
+    def list_devices(self) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM devices ORDER BY last_seen DESC"
+        ).fetchall()
+        return [
+            {
+                "device_id": r["device_id"],
+                "name": r["name"],
+                "platform": r["platform"],
+                "last_seen": r["last_seen"],
+                "registered_at": r["registered_at"],
+                "status": r["status"],
+            }
+            for r in rows
+        ]
 
     def get(self, memory_id: str) -> dict[str, Any] | None:
         row = self._conn.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()

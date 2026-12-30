@@ -112,6 +112,19 @@ class StorageBackend(ABC):
     @abstractmethod
     def list_commands(self, limit: int = 20, status: str | None = None) -> list[dict[str, Any]]: ...
 
+    # -- device registry ------------------------------------------------- #
+    @abstractmethod
+    def register_device(self, device_id: str, name: str = "", platform: str = "unknown") -> dict[str, Any]: ...
+
+    @abstractmethod
+    def heartbeat(self, device_id: str) -> dict[str, Any] | None: ...
+
+    @abstractmethod
+    def get_device(self, device_id: str) -> dict[str, Any] | None: ...
+
+    @abstractmethod
+    def list_devices(self) -> list[dict[str, Any]]: ...
+
     # -- lifecycle ----------------------------------------------------- #
     @abstractmethod
     def clear(self) -> int: ...
@@ -240,6 +253,19 @@ class SqliteBackend(StorageBackend):
 
     def list_commands(self, limit=20, status=None):
         return self.memory.list_commands(limit=limit, status=status)
+
+    # device registry -------------------------------------------------- #
+    def register_device(self, device_id, name="", platform="unknown"):
+        return self.memory.register_device(device_id, name, platform)
+
+    def heartbeat(self, device_id):
+        return self.memory.heartbeat(device_id)
+
+    def get_device(self, device_id):
+        return self.memory.get_device(device_id)
+
+    def list_devices(self):
+        return self.memory.list_devices()
 
     # lifecycle -------------------------------------------------------- #
     def clear(self):
@@ -494,6 +520,39 @@ class SupabaseBackend(StorageBackend):
         if status:
             return self._request("GET", f"evo_commands?select={select}&status=eq.{status}&order=created_at.desc.limit={limit}")
         return self._request("GET", f"evo_commands?select={select}&order=created_at.desc.limit={limit}")
+
+    # -- device registry ------------------------------------------------ #
+    def register_device(self, device_id, name="", platform="unknown"):
+        rows = self._request(
+            "POST", "evo_devices",
+            {"device_id": device_id, "name": name, "platform": platform,
+             "last_seen": time.time(), "registered_at": time.time(), "status": "online"},
+        )
+        return rows[0] if rows else {"device_id": device_id, "status": "online"}
+
+    def heartbeat(self, device_id):
+        rows = self._request(
+            "GET", f"evo_devices?device_id=eq.{device_id}&select=device_id,name,platform,last_seen,registered_at,status"
+        )
+        if not rows:
+            return None
+        now = time.time()
+        self._request("PATCH", f"evo_devices?device_id=eq.{device_id}",
+                      {"last_seen": now, "status": "online"})
+        rows[0]["last_seen"] = now
+        rows[0]["status"] = "online"
+        return rows[0]
+
+    def get_device(self, device_id):
+        rows = self._request(
+            "GET", f"evo_devices?device_id=eq.{device_id}&select=device_id,name,platform,last_seen,registered_at,status"
+        )
+        return rows[0] if rows else None
+
+    def list_devices(self):
+        return self._request(
+            "GET", "evo_devices?select=device_id,name,platform,last_seen,registered_at,status&order=last_seen.desc"
+        )
 
     # -- lifecycle ------------------------------------------------------ #
     def clear(self):

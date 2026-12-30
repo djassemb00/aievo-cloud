@@ -85,6 +85,12 @@ class AcknowledgeRequest(BaseModel):
     result: str = Field("", max_length=2000)
 
 
+class RegisterDeviceRequest(BaseModel):
+    device_id: str = Field(..., min_length=1, max_length=120)
+    name: str = Field("", max_length=120)
+    platform: str = Field("unknown", max_length=40)
+
+
 # ---------------------------------------------------------------------------
 # Read endpoints
 # ---------------------------------------------------------------------------
@@ -266,6 +272,39 @@ def acknowledge_command(request: AcknowledgeRequest):
     if result is None:
         raise HTTPException(status_code=404, detail="Command not found")
     return {"acknowledged": result}
+
+
+# ---------------------------------------------------------------------------
+# Device registry
+# ---------------------------------------------------------------------------
+@app.post("/devices/register", dependencies=[Depends(require_api_token)])
+def register_device(request: RegisterDeviceRequest):
+    """Register a device (or refresh it)."""
+    return core.memory.register_device(request.device_id, request.name, request.platform)
+
+
+@app.post("/devices/heartbeat")
+def device_heartbeat(device_id: str):
+    """A device reports it is online."""
+    device = core.memory.heartbeat(device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not registered")
+    return device
+
+
+@app.get("/devices")
+def list_devices():
+    """List all registered devices and their status."""
+    return {"devices": core.memory.list_devices()}
+
+
+@app.get("/devices/{device_id}")
+def get_device(device_id: str):
+    """Return a single device's record."""
+    device = core.memory.get_device(device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not found")
+    return device
 
 
 if __name__ == "__main__":

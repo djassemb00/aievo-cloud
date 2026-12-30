@@ -15,9 +15,9 @@
 | `aievo/storage.py` | طبقة تخزين مجردة: SQLite (محلي) أو Supabase (سحابي) |
 | `aievo/backup.py` | النسخ الاحتياطية إلى Google Drive / OneDrive / محلي |
 | `aievo/commands.py` | نظام الأوامر: الخادم يصدر، الجهاز يستقبل ويؤكد |
-| `aievo/supabase_schema.sql` | مخطط جداول Supabase (ذاكرة، تصحيحات، مهارات، حالة، أوامر) |
+| `aievo/supabase_schema.sql` | مخطط جداول Supabase (ذاكرة، تصحيحات، مهارات، حالة، أوامر، أجهزة) |
 | `aievo/sync.py` | المزامنة بين النواة الرئيسية (خادم) والثانوية (جهاز) |
-| `aievo/tests/` | 34 اختباراً تغطي الذاكرة، الاستدلال، التعلم، التطور، المزامنة، التخزين، النسخ، الأوامر |
+| `aievo/tests/` | 37 اختباراً تغطي الذاكرة، الاستدلال، التعلم، التطور، المزامنة، التخزين، النسخ، الأوامر، الأجهزة |
 
 ## كيف يتعلّم ويتطور
 
@@ -76,6 +76,15 @@ export AIEVO_ONEDRIVE_TOKEN=...
 
 الأوامر تسري عبر طبقة التخزين (SQLite أو Supabase)، فتكون مركزية ومزامنة.
 
+## سجل الأجهزة
+
+الخادم يتعرّف على الأجهزة المسجّلة ويتتبع حالتها وآخر نشاطها:
+- `POST /devices/register` — تسجيل جهاز (أو تحديثه).
+- `POST /devices/heartbeat` — الجهاز يبلغ بأنه متصل.
+- `GET /devices` / `GET /devices/{id}` — عرض الأجهزة وحالتها.
+
+هذا يُكمل حلقة الأوامر: تصدر أمراً لجهاز معروف، يتلقّاه، يُطبّقه، ويؤكد.
+
 ## التشغيل
 
 ```bash
@@ -121,11 +130,14 @@ export AIEVO_GEMINI_API_KEY=...
 | `GET /commands/poll` | الجهاز يستقبل أوامر معلقة |
 | `POST /commands/ack` | الجهاز يؤكد تنفيذ الأمر |
 | `GET /commands` | عرض الأوامر (من جهة الخادم) |
+| `POST /devices/register` | تسجيل جهاز |
+| `POST /devices/heartbeat` | الجهاز يبلغ أنه متصل |
+| `GET /devices` / `GET /devices/{id}` | عرض الأجهزة المسجّلة وحالتها |
 
 ## الاختبارات
 
 ```bash
-.venv/bin/python -m pytest aievo/tests -q   # 34 passed
+.venv/bin/python -m pytest aievo/tests -q   # 37 passed
 ```
 
 ## الوضع الحالي

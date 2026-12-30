@@ -57,6 +57,17 @@ create table if not exists public.evo_commands (
 create index if not exists evo_commands_device_idx on public.evo_commands (device_id, status);
 create index if not exists evo_commands_created_idx on public.evo_commands (created_at desc);
 
+-- -------------------------------------------------------- devices registry
+create table if not exists public.evo_devices (
+    device_id     text primary key,
+    name          text not null default '',
+    platform      text not null default 'unknown',
+    last_seen     numeric not null default (extract(epoch from now())),
+    registered_at numeric not null default (extract(epoch from now())),
+    status        text not null default 'offline'
+);
+create index if not exists evo_devices_last_seen_idx on public.evo_devices (last_seen desc);
+
 -- -------------------------------------------------------- row level security
 -- The service key is used by the core; enable RLS but grant access to the
 -- service role so the backend can read/write. Anonymous access stays off.
@@ -65,6 +76,7 @@ alter table public.evo_corrections   enable row level security;
 alter table public.evo_skills        enable row level security;
 alter table public.evo_state         enable row level security;
 alter table public.evo_commands      enable row level security;
+alter table public.evo_devices       enable row level security;
 
 -- Service role bypasses RLS (used by the core's service key).
 -- No anon/public policies are created.
