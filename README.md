@@ -100,7 +100,12 @@ python3 -m venv .venv && .venv/bin/pip install -r aievo/requirements.txt
 الوضع الافتراضي **محاكاة** (يعمل بلا اتصال/مفاتيح). لتفعيل نموذج حقيقي:
 
 ```bash
-# محلي على الهاتف (Ollama)
+# محلي حقيقي (نموذج GGUF على الجهاز) — لا يحتاج أي مفتاح
+pip install -r aievo/requirements-llm.txt
+export AIEVO_AI_PROVIDER=llamacpp
+export AIEVO_LLAMA_MODEL=/المسار/للنموذج.Q4_K_M.gguf
+
+# محلي عبر Ollama
 ollama serve && ollama pull qwen3:1.7b
 export AIEVO_AI_PROVIDER=ollama
 
@@ -108,6 +113,8 @@ export AIEVO_AI_PROVIDER=ollama
 export AIEVO_AI_PROVIDER=gemini
 export AIEVO_GEMINI_API_KEY=...
 ```
+
+> ملاحظة: النماذج الصغيرة جداً (مثل SmolLM2-135M) تعمل كنموذج حقيقي لكن جودة العربية فيها ضعيفة. لأفضل أداء عربي/إنجليزي، استخدم نموذجاً ثنائي اللغة مثل `qwen3:1.7b` أو `qwen2.5-0.5B`+ عبر Ollama أو llamacpp.
 
 ## الواجهات الأساسية
 

@@ -76,3 +76,32 @@ def test_openai_missing_key_raises(monkeypatch):
     brain = SovereignBrain(provider="openai")
     with pytest.raises(BrainUnavailableError):
         brain.think("سؤال")
+
+
+# ---------------------------------------------------------------------------
+# Llama.cpp real-model provider (skipped when the engine/model is absent)
+# ---------------------------------------------------------------------------
+MODEL_PATH = "/home/user/aievo-cloud/models/SmolLM2-135M-Instruct.Q4_0.gguf"
+
+
+@pytest.mark.skipif(
+    not __import__("os").path.exists(MODEL_PATH),
+    reason="real GGUF model not present",
+)
+def test_llamacpp_real_model_inference():
+    try:
+        import llama_cpp  # noqa: F401
+    except ImportError:
+        pytest.skip("llama-cpp-python not installed")
+
+    brain = SovereignBrain(provider="llamacpp", model=MODEL_PATH)
+    resp = brain.think("Say hello in one short sentence.")
+    assert resp.provider == "llamacpp"
+    assert resp.text.strip(), "model should produce non-empty text"
+
+
+def test_llamacpp_missing_model_raises(monkeypatch):
+    monkeypatch.delenv("AIEVO_LLAMA_MODEL", raising=False)
+    brain = SovereignBrain(provider="llamacpp", model="")
+    with pytest.raises(BrainUnavailableError):
+        brain.think("question")

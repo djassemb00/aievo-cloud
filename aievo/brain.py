@@ -28,7 +28,7 @@ from typing import Any
 # Environment configuration
 # ---------------------------------------------------------------------------
 
-PROVIDERS = ("simulation", "ollama", "openai", "gemini")
+PROVIDERS = ("simulation", "ollama", "openai", "gemini", "llamacpp")
 
 DEFAULT_SYSTEM_PROMPT = (
     "أنت نواة ذكاء اصطناعي مستقلة من نوع AI EVO. تجيب بدقة وبشكل مفيد "
@@ -67,6 +67,8 @@ class SovereignBrain:
         self.model = model or self._default_model(self.provider)
         self.system_prompt = system_prompt
         self._last_meta: dict[str, Any] = {}
+        self._llm = None          # cached llama-cpp Llama instance
+        self._llm_path: str | None = None
 
     # ------------------------------------------------------------------ #
     # Provider defaults
@@ -84,6 +86,7 @@ class SovereignBrain:
             "ollama": os.getenv("AIEVO_OLLAMA_MODEL", "qwen3:1.7b"),
             "openai": os.getenv("AIEVO_OPENAI_MODEL", "gpt-4o-mini"),
             "gemini": os.getenv("AIEVO_GEMINI_MODEL", "gemini-2.0-flash-lite"),
+            "llamacpp": os.getenv("AIEVO_LLAMA_MODEL", ""),
         }.get(provider, "evo-sim-1")
 
     # ------------------------------------------------------------------ #
@@ -100,6 +103,8 @@ class SovereignBrain:
             return self._openai(user_content)
         if self.provider == "gemini":
             return self._gemini(user_content)
+        if self.provider == "llamacpp":
+            return self._llamacpp(prompt, context or [])
         return self._simulate(prompt, context or [])
 
     def generate_forecast(self, summary: str, horizon: int = 1) -> BrainResponse:
@@ -268,6 +273,56 @@ class SovereignBrain:
         text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
         return BrainResponse(text=text, provider="gemini", model=self.model,
                              meta={"grounded": "ذاكرة" in user_content})
+
+    # ------------------------------------------------------------------ #
+    # Llama.cpp (local GGUF model, real inference)
+    # ------------------------------------------------------------------ #
+    def _llamacpp(self, prompt: str, context: list[str]) -> BrainResponse:
+        """Run a real local GGUF model via llama-cpp-python.
+
+        The model file is loaded once and reused. Uses the model's chat
+        template when available so instruction-tuned models answer well.
+        """
+        model_path = self.model or os.getenv("AIEVO_LLAMA_MODEL")
+        if not model_path:
+            raise BrainUnavailableError(
+                "طريق llamacpp يحتاج مسار نموذج GGUF: عيّن AIEVO_LLAMA_MODEL."
+            )
+        try:
+            from llama_cpp import Llama
+        except ImportError as exc:
+            raise BrainUnavailableError(
+                "llama-cpp-python غير مثبت. نفّذ: pip install llama-cpp-python"
+            ) from exc
+
+        if self._llm is None or self._llm_path != model_path:
+            self._llm = Llama(model_path=model_path, n_ctx=4096, verbose=False)
+            self._llm_path = model_path
+
+        messages = [{"role": "system", "content": self.system_prompt}]
+        if context:
+            messages.append({
+                "role": "user",
+                "content": "معلومات من ذاكرة النظام:\n" + "\n".join(f"- {c}" for c in context),
+            })
+        messages.append({"role": "user", "content": prompt})
+
+        try:
+            out = self._llm.create_chat_completion(
+                messages=messages,
+                temperature=0.7,
+                max_tokens=512,
+            )
+            text = out["choices"][0]["message"]["content"]
+        except Exception as exc:  # llama-cpp errors vary widely
+            raise BrainUnavailableError(f"تعذّر توليد الإجابة من النموذج: {exc}") from exc
+
+        return BrainResponse(
+            text=text,
+            provider="llamacpp",
+            model=os.path.basename(model_path),
+            meta={"grounded": bool(context), "context_count": len(context)},
+        )
 
 
 def get_brain(provider: str | None = None, model: str | None = None) -> SovereignBrain:
