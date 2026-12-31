@@ -74,9 +74,10 @@ jobs:
             } > build-error.log
             git config user.name "ci-bot"
             git config user.email "ci@users.noreply.github.com"
+            git switch -c ci-build-debug 2>/dev/null || git checkout -b ci-build-debug
             git add build-error.log
-            git commit -q -m "ci: capture build error (run $GITHUB_RUN_ID)" || true
-            git push -q -u origin HEAD:ci-build-debug 2>&1 || true
+            git commit -q -m "ci: capture build error (run $GITHUB_RUN_ID)"
+            git push -u origin ci-build-debug
             exit $code
           fi
 
