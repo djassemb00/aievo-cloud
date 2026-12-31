@@ -14,9 +14,10 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        // Base URL of the AI EVO backend. Override per build variant or at
-        // runtime via the app's settings. Default points to a local server.
-        buildConfigField("String", "AIEVO_BASE_URL", "\"http://10.0.2.2:8000\"")
+        // Base URL of the AI EVO backend. The default points to the cloud
+        // preview of the sandbox where the core runs. Change at runtime via
+        // the app's settings field without rebuilding.
+        buildConfigField("String", "AIEVO_BASE_URL", "\"https://8000-iv954r8t61q8a9mhbo7ln.e2b.app\"")
     }
 
     buildTypes {

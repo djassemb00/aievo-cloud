@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvCommands: TextView
     private lateinit var tvLog: TextView
     private lateinit var etPrompt: EditText
+    private lateinit var etServerUrl: EditText
     private lateinit var tvThink: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,11 +41,18 @@ class MainActivity : AppCompatActivity() {
         tvCommands = findViewById(R.id.tvCommands)
         tvLog = findViewById(R.id.tvLog)
         etPrompt = findViewById(R.id.etPrompt)
+        etServerUrl = findViewById(R.id.etServerUrl)
         tvThink = findViewById(R.id.tvThink)
+
+        etServerUrl.setText(viewModel.baseUrl.value)
 
         findViewById<Button>(R.id.btnRefresh).setOnClickListener { viewModel.refresh() }
         findViewById<Button>(R.id.btnHeartbeat).setOnClickListener { viewModel.registerAndHeartbeat() }
         findViewById<Button>(R.id.btnPoll).setOnClickListener { viewModel.pollCommands() }
+        findViewById<Button>(R.id.btnConnect).setOnClickListener {
+            val url = etServerUrl.text.toString().trim()
+            if (url.isNotEmpty()) viewModel.setBaseUrl(url)
+        }
         findViewById<Button>(R.id.btnSend).setOnClickListener {
             val p = etPrompt.text.toString().trim()
             if (p.isNotEmpty()) viewModel.think(p)
@@ -63,6 +71,7 @@ class MainActivity : AppCompatActivity() {
                 launch { viewModel.commands.collect { renderCommands(it) } }
                 launch { viewModel.thinkResult.collect { renderThink(it) } }
                 launch { viewModel.log.collect { tvLog.text = it } }
+                launch { viewModel.baseUrl.collect { etServerUrl.setText(it) } }
             }
         }
 

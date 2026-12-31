@@ -14,4 +14,6 @@
     <string name="no_commands">لا توجد أوامر معلقة</string>
     <string name="settings">الإعدادات</string>
     <string name="server_url">عنوان الخادم</string>
+    <string name="connect">اتصال</string>
+    <string name="url_hint">https://…</string>
 </resources>
