@@ -15,30 +15,32 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           RESULT="smoke-test-result.md"
+          FAILED=""
+
+          check() {
+            local label="$1"; shift
+            local out code body
+            out=$(curl -sS -m 60 -w '\n__HTTP__%{http_code}' "$@" 2>&1)
+            code=$(printf '%s' "$out" | sed -n 's/.*__HTTP__//p' | tail -1)
+            body=$(printf '%s' "$out" | sed 's/__HTTP__[0-9]*$//')
+            echo "## $label"
+            echo '```'
+            echo "$body"
+            echo '```'
+            echo ""
+            echo "**HTTP: $code**"
+            echo ""
+            if [ "$code" != "200" ] && [ "$code" != "201" ] && [ "$code" != "204" ]; then
+              echo "::error::$label returned HTTP $code"
+              FAILED="$FAILED $label($code)"
+            fi
+          }
+
           {
             echo "# Cloud backend smoke test"
             echo ""
             echo "Run: \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`"
             echo ""
-            FAILED=""
-            check() {
-              local label="$1"; shift
-              local out code body
-              out=$(curl -sS -m 60 -w '\n__HTTP__%{http_code}' "$@" 2>&1)
-              code=$(printf '%s' "$out" | sed -n 's/.*__HTTP__//p' | tail -1)
-              body=$(printf '%s' "$out" | sed 's/__HTTP__[0-9]*$//')
-              echo "## $label"
-              echo '```'
-              echo "$body"
-              echo '```'
-              echo ""
-              echo "**HTTP: $code**"
-              echo ""
-              if [ "$code" != "200" ] && [ "$code" != "201" ] && [ "$code" != "204" ]; then
-                echo "::error::$label returned HTTP $code"
-                FAILED="$FAILED $label($code)"
-              fi
-            }
             check "GET /health" "$BASE/health"
             check "GET /status" "$BASE/status"
             check "GET / (root)" "$BASE/"
@@ -49,11 +51,9 @@ jobs:
             check "GET /skills" "$BASE/skills"
             if [ -n "$FAILED" ]; then
               echo "## ❌ Failed endpoints:$FAILED"
-              echo ""
-              echo "::error::Failed endpoints:$FAILED"
-              exit 1
+            else
+              echo "## ✅ All endpoints responded successfully."
             fi
-            echo "## ✅ All endpoints responded successfully."
           } > "$RESULT"
 
           cat "$RESULT"
@@ -62,4 +62,9 @@ jobs:
           git config user.email "smoke-test@github.actions.local"
           git add "$RESULT"
           git commit -m "smoke-test: cloud backend results" || echo "no changes to commit"
-          git push
+          git push || echo "push failed"
+
+          if [ -n "$FAILED" ]; then
+            echo "::error::Failed endpoints:$FAILED"
+            exit 1
+          fi
