@@ -26,7 +26,30 @@ app = FastAPI(
 
 # Wire the core once at startup. ``prepare_runtime_base`` guarantees a
 # writable data directory on any host (phone Termux or serverless /tmp).
-core = create_core(prepare_runtime_base())
+#
+# The core is created *resiliently*: if the storage backend (e.g. Supabase)
+# is temporarily unreachable at boot, the app must still start and report
+# ``/health`` so callers can distinguish "server down" from "storage down".
+# A failed init is captured and surfaced on the endpoints that need the core.
+try:
+    core = create_core(prepare_runtime_base())
+    _CORE_ERROR: str | None = None
+except Exception as exc:  # noqa: BLE001 - report any init failure without crashing
+    core = None
+    _CORE_ERROR = f"{type(exc).__name__}: {exc}"
+
+
+def _require_core():
+    """Return the core, or raise a clear 503 if it failed to initialise."""
+    if core is None:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "النواة غير متاحة مؤقتاً — تخزين البيانات (Supabase) قد يكون "
+                f"غير قابل للوصول. تمت التهيئة بالوضع المحافظ: {_CORE_ERROR}"
+            ),
+        )
+    return core
 
 
 # ---------------------------------------------------------------------------
@@ -101,34 +124,43 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    """Liveness probe. Reports core availability so callers can distinguish
+    "server down" from "storage/backend down"."""
+    return {
+        "status": "ok",
+        "core_ready": core is not None,
+        "core_error": _CORE_ERROR,
+    }
 
 
 @app.get("/status")
 def status():
     """Full snapshot of the core's state."""
-    return core.status()
+    return _require_core().status()
 
 
 @app.get("/brain")
 def brain_info():
     """Which model/provider the core is currently using."""
-    return {"provider": core.brain.provider, "model": core.brain.model}
+    c = _require_core()
+    return {"provider": c.brain.provider, "model": c.brain.model}
 
 
 @app.get("/memory")
 def memory():
     """Memory stats and the most recent entries."""
+    c = _require_core()
     return {
-        "stats": core.memory.stats(),
-        "recent": core.memory.recent(limit=20),
+        "stats": c.memory.stats(),
+        "recent": c.memory.recent(limit=20),
     }
 
 
 @app.get("/skills")
 def skills():
     """Learned skills/rules."""
-    return {"skills": core.list_skills(), "count": len(core.list_skills())}
+    c = _require_core()
+    return {"skills": c.list_skills(), "count": len(c.list_skills())}
 
 
 # ---------------------------------------------------------------------------
@@ -137,7 +169,7 @@ def skills():
 @app.post("/think", dependencies=[Depends(require_api_token)])
 def think(request: ThinkRequest):
     """Reason over a prompt, grounded in memory."""
-    result = core.think(request.prompt, use_memory=request.use_memory)
+    result = _require_core().think(request.prompt, use_memory=request.use_memory)
     return {
         "cycle_id": result.cycle_id,
         "response": result.response,
@@ -152,7 +184,7 @@ def think(request: ThinkRequest):
 @app.post("/forecast", dependencies=[Depends(require_api_token)])
 def forecast(horizon: int = 1):
     """Generate a forward-looking forecast from current state."""
-    result = core.generate_forecast(horizon=horizon)
+    result = _require_core().generate_forecast(horizon=horizon)
     return {"cycle_id": result.cycle_id, "response": result.response,
             "provider": result.provider, "model": result.model}
 
@@ -160,25 +192,25 @@ def forecast(horizon: int = 1):
 @app.post("/correct", dependencies=[Depends(require_api_token)])
 def correct(request: CorrectionRequest):
     """Record a correction — the core evolves away from this mistake."""
-    return core.correct(request.original, request.corrected, request.reason)
+    return _require_core().correct(request.original, request.corrected, request.reason)
 
 
 @app.get("/export")
 def export():
     """Export a portable state snapshot for the Android client."""
-    return core.export_state()
+    return _require_core().export_state()
 
 
 @app.post("/import", dependencies=[Depends(require_api_token)])
 def import_state(request: ImportRequest):
     """Import a state snapshot produced by /export."""
-    return core.import_state(request.payload)
+    return _require_core().import_state(request.payload)
 
 
 @app.get("/sync/state")
 def sync_state():
     """Return the server's authoritative export for a device to pull."""
-    return core.export_state()
+    return _require_core().export_state()
 
 
 @app.post("/sync/push", dependencies=[Depends(require_api_token)])
@@ -191,10 +223,11 @@ def sync_push(request: DeviceSyncRequest):
     """
     from sync import SyncManager
 
-    # The primary core is ``core``; the device payload is merged in as a
+    c = _require_core()
+    # The primary core is ``c``; the device payload is merged in as a
     # transient secondary so the same idempotent logic is reused.
-    device = core.export_state()  # current authoritative state
-    result = SyncManager.merge_payload(core, request.payload, request.device_id)
+    device = c.export_state()  # current authoritative state
+    result = SyncManager.merge_payload(c, request.payload, request.device_id)
     return {
         "device_id": request.device_id,
         "merged": result,
@@ -207,7 +240,8 @@ def sync_resolve(request: ConflictRequest):
     """Resolve a conflicting memory, keeping the server's version."""
     from sync import SyncManager
 
-    manager = SyncManager(core, core)  # primary-only resolution
+    c = _require_core()
+    manager = SyncManager(c, c)  # primary-only resolution
     winner = manager.resolve_conflict(
         request.memory_id, request.server_text, request.device_text
     )
@@ -229,9 +263,10 @@ def run_backup():
     from backup import get_backup_manager
 
     manager = get_backup_manager()
-    payload = core.export_state()
+    c = _require_core()
+    payload = c.export_state()
     result = manager.backup(payload, label="server")
-    return {"backup": result, "stats": core.memory.stats()}
+    return {"backup": result, "stats": c.memory.stats()}
 
 
 @app.get("/backup/latest")
@@ -249,26 +284,26 @@ def latest_backup():
 @app.post("/commands/issue", dependencies=[Depends(require_api_token)])
 def issue_command(request: CommandRequest):
     """Queue a command for a device."""
-    command = core.commands.issue(request.device_id, request.type, request.payload)
+    command = _require_core().commands.issue(request.device_id, request.type, request.payload)
     return {"command": command}
 
 
 @app.get("/commands")
 def list_commands(status: str | None = None, limit: int = 20):
     """List commands (server-side view)."""
-    return {"commands": core.commands.list(limit=limit, status=status)}
+    return {"commands": _require_core().commands.list(limit=limit, status=status)}
 
 
 @app.get("/commands/poll")
 def poll_commands(device_id: str, limit: int = 10):
     """A device polls for its pending commands."""
-    return {"commands": core.commands.poll(device_id, limit=limit)}
+    return {"commands": _require_core().commands.poll(device_id, limit=limit)}
 
 
 @app.post("/commands/ack", dependencies=[Depends(require_api_token)])
 def acknowledge_command(request: AcknowledgeRequest):
     """A device confirms a command was executed."""
-    result = core.commands.acknowledge(request.command_id, request.status, request.result)
+    result = _require_core().commands.acknowledge(request.command_id, request.status, request.result)
     if result is None:
         raise HTTPException(status_code=404, detail="Command not found")
     return {"acknowledged": result}
@@ -280,13 +315,13 @@ def acknowledge_command(request: AcknowledgeRequest):
 @app.post("/devices/register", dependencies=[Depends(require_api_token)])
 def register_device(request: RegisterDeviceRequest):
     """Register a device (or refresh it)."""
-    return core.memory.register_device(request.device_id, request.name, request.platform)
+    return _require_core().memory.register_device(request.device_id, request.name, request.platform)
 
 
 @app.post("/devices/heartbeat")
 def device_heartbeat(device_id: str):
     """A device reports it is online."""
-    device = core.memory.heartbeat(device_id)
+    device = _require_core().memory.heartbeat(device_id)
     if device is None:
         raise HTTPException(status_code=404, detail="Device not registered")
     return device
@@ -295,13 +330,13 @@ def device_heartbeat(device_id: str):
 @app.get("/devices")
 def list_devices():
     """List all registered devices and their status."""
-    return {"devices": core.memory.list_devices()}
+    return {"devices": _require_core().memory.list_devices()}
 
 
 @app.get("/devices/{device_id}")
 def get_device(device_id: str):
     """Return a single device's record."""
-    device = core.memory.get_device(device_id)
+    device = _require_core().memory.get_device(device_id)
     if device is None:
         raise HTTPException(status_code=404, detail="Device not found")
     return device
