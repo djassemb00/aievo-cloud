@@ -15,9 +15,9 @@ android {
         versionName = "1.0"
 
         // Base URL of the AI EVO backend. The default points to the cloud
-        // preview of the sandbox where the core runs. Change at runtime via
+        // deployment on Vercel where the core runs. Change at runtime via
         // the app's settings field without rebuilding.
-        buildConfigField("String", "AIEVO_BASE_URL", "\"https://8000-iv954r8t61q8a9mhbo7ln.e2b.app\"")
+        buildConfigField("String", "AIEVO_BASE_URL", "\"https://aievo-cloud.vercel.app\"")
     }
 
     buildTypes {
