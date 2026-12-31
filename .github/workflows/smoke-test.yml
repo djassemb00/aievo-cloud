@@ -1,0 +1,30 @@
+name: smoke-test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "**" ]
+
+jobs:
+  check-cloud:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check cloud backend health
+        run: |
+          BASE="https://aievo-cloud.vercel.app"
+          echo "== /health =="
+          curl -sS -m 60 -w "\nHTTP=%{http_code}\n" "$BASE/health"
+          echo "== /status =="
+          curl -sS -m 60 -w "\nHTTP=%{http_code}\n" "$BASE/status"
+          echo "== / (root) =="
+          curl -sS -m 60 -w "\nHTTP=%{http_code}\n" "$BASE/"
+          echo "== POST /think =="
+          curl -sS -m 60 -w "\nHTTP=%{http_code}\n" -X POST "$BASE/think" \
+            -H "Content-Type: application/json" \
+            -d '{"prompt":"مرحبا، ما هو AI EVO؟","use_memory":false}'
+          echo "== POST /devices/register =="
+          curl -sS -m 60 -w "\nHTTP=%{http_code}\n" -X POST "$BASE/devices/register" \
+            -H "Content-Type: application/json" \
+            -d '{"device_id":"smoke-test","name":"ci","platform":"ci"}'
+          echo "== GET /commands/poll ==="
+          curl -sS -m 60 -w "\nHTTP=%{http_code}\n" "$BASE/commands/poll?device_id=smoke-test"
