@@ -34,6 +34,8 @@ jobs:
             echo ""
             echo "**HTTP: $code**"
             echo ""
+            # Print body in annotation for debugging
+            echo "::error::$label => HTTP $code :: $(printf '%s' "$body" | head -c 300)"
             if [ "$code" != "200" ] && [ "$code" != "201" ] && [ "$code" != "204" ]; then
               echo "::error::$label returned HTTP $code"
               FAILED="$FAILED $label($code)"
@@ -43,7 +45,7 @@ jobs:
           {
             echo "# Cloud backend smoke test"
             echo ""
-            echo "Run: \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`"
+            echo "Run: `$(date -u +%Y-%m-%dT%H:%M:%SZ)`"
             echo ""
             echo "## Direct Supabase REST test"
             echo '```'
