@@ -391,7 +391,8 @@ class SupabaseBackend(StorageBackend):
         tokens = [t for t in query.replace('"', " ").split() if t]
         if not tokens:
             return self.recent(limit, kind)
-        conditions = [f"text=ilike.%{urllib.parse.quote(token)}%" for token in tokens]
+        # ILIKE wildcards (%) must be URL-encoded as %25 in the query string.
+        conditions = [f"text=ilike.%25{urllib.parse.quote(token)}%25" for token in tokens]
         select = "id,text,kind,source,tags,created_at,metadata"
         path = f"{self._table}?select={select}"
         if kind:
