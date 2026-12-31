@@ -61,16 +61,14 @@ jobs:
           code=${PIPESTATUS[0]}
           if [ $code -ne 0 ]; then
             echo "### Build failed (exit $code) for run $GITHUB_RUN_ID" >> $GITHUB_STEP_SUMMARY
-            {
-              grep -E "^e: |error:|FAILURE:|What went wrong" /tmp/build.log | head -n 60
-            } >> $GITHUB_STEP_SUMMARY
+            grep -E "^e: |error:" /tmp/build.log | head -n 40 >> $GITHUB_STEP_SUMMARY
             cp /tmp/build.log build-error.log
             git config user.name "ci-bot"
             git config user.email "ci@users.noreply.github.com"
             git switch -c ci-build-debug 2>/dev/null || git checkout -b ci-build-debug
             git add build-error.log
             git commit -q -m "ci: capture build error (run $GITHUB_RUN_ID)"
-            git push -u origin ci-build-debug
+            git push -f -u origin ci-build-debug
             exit $code
           fi
 
