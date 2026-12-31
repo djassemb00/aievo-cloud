@@ -302,14 +302,18 @@ class SupabaseBackend(StorageBackend):
         self._state_table = "evo_state"
 
     # -- low-level HTTP ------------------------------------------------- #
-    def _request(self, method: str, path: str, body: dict | None = None) -> Any:
+    def _request(self, method: str, path: str, body: dict | None = None, on_conflict: str | None = None) -> Any:
+        prefer = "return=representation"
+        if on_conflict:
+            prefer += ",resolution=merge-duplicates"
+            path = path + f"?on_conflict={on_conflict}"
         data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
         req = urllib.request.Request(
             f"{self.url}/rest/v1/{path}",
             data=data,
             headers={
                 "Content-Type": "application/json",
-                "Prefer": "return=representation",
+                "Prefer": prefer,
                 "apikey": self.key,
                 "Authorization": f"Bearer {self.key}",
             },
@@ -477,6 +481,7 @@ class SupabaseBackend(StorageBackend):
         self._request(
             "POST", self._state_table,
             {"key": "evo", "value": json.dumps(state, ensure_ascii=False)},
+            on_conflict="key",
         )
 
     # -- commands -------------------------------------------------------- #
@@ -527,6 +532,7 @@ class SupabaseBackend(StorageBackend):
             "POST", "evo_devices",
             {"device_id": device_id, "name": name, "platform": platform,
              "last_seen": time.time(), "registered_at": time.time(), "status": "online"},
+            on_conflict="device_id",
         )
         return rows[0] if rows else {"device_id": device_id, "status": "online"}
 
