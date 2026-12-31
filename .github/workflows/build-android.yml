@@ -2,7 +2,7 @@ name: Build Android
 
 on:
   push:
-    branches: [ "**" ]
+    branches: [ "arena/fe6e7d2f-aievo-cloud", "main" ]
   pull_request:
   workflow_dispatch:
 
@@ -54,7 +54,31 @@ jobs:
 
       - name: Build debug APK
         run: |
-          gradle :app:assembleDebug --no-daemon --stacktrace
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
+          code=${PIPESTATUS[0]}
+          if [ $code -ne 0 ]; then
+            echo "### Build failed (exit $code) for run $GITHUB_RUN_ID" >> $GITHUB_STEP_SUMMARY
+            {
+              grep -B2 -A50 "FAILURE:" /tmp/build.log
+              grep -B2 -A50 "What went wrong" /tmp/build.log
+              echo "----- tail -----"
+              tail -n 80 /tmp/build.log
+            } >> $GITHUB_STEP_SUMMARY
+            {
+              echo "## Build failure log (run $GITHUB_RUN_ID)"
+              grep -B2 -A50 "FAILURE:" /tmp/build.log
+              grep -B2 -A50 "What went wrong" /tmp/build.log
+              echo "----- tail -----"
+              tail -n 80 /tmp/build.log
+            } > build-error.log
+            git config user.name "ci-bot"
+            git config user.email "ci@users.noreply.github.com"
+            git add build-error.log
+            git commit -q -m "ci: capture build error (run $GITHUB_RUN_ID)" || true
+            git push -q -u origin HEAD:ci-build-debug 2>&1 || true
+            exit $code
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
