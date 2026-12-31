@@ -62,18 +62,9 @@ jobs:
           if [ $code -ne 0 ]; then
             echo "### Build failed (exit $code) for run $GITHUB_RUN_ID" >> $GITHUB_STEP_SUMMARY
             {
-              grep -B2 -A50 "FAILURE:" /tmp/build.log
-              grep -B2 -A50 "What went wrong" /tmp/build.log
-              echo "----- tail -----"
-              tail -n 80 /tmp/build.log
+              grep -E "^e: |error:|FAILURE:|What went wrong" /tmp/build.log | head -n 60
             } >> $GITHUB_STEP_SUMMARY
-            {
-              echo "## Build failure log (run $GITHUB_RUN_ID)"
-              grep -B2 -A50 "FAILURE:" /tmp/build.log
-              grep -B2 -A50 "What went wrong" /tmp/build.log
-              echo "----- tail -----"
-              tail -n 80 /tmp/build.log
-            } > build-error.log
+            cp /tmp/build.log build-error.log
             git config user.name "ci-bot"
             git config user.email "ci@users.noreply.github.com"
             git switch -c ci-build-debug 2>/dev/null || git checkout -b ci-build-debug
