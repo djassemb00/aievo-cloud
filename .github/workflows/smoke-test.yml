@@ -12,20 +12,22 @@ jobs:
       - name: Check cloud backend endpoints
         env:
           BASE: https://aievo-cloud.vercel.app
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          RESULT="smoke-test-result.md"
           {
-            echo "## Cloud backend smoke test"
+            echo "# Cloud backend smoke test"
             echo ""
-            echo "\`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`"
+            echo "Run: \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`"
             echo ""
+            FAILED=""
             check() {
               local label="$1"; shift
-              local out code
+              local out code body
               out=$(curl -sS -m 60 -w '\n__HTTP__%{http_code}' "$@" 2>&1)
               code=$(printf '%s' "$out" | sed -n 's/.*__HTTP__//p' | tail -1)
-              local body
               body=$(printf '%s' "$out" | sed 's/__HTTP__[0-9]*$//')
-              echo "### $label"
+              echo "## $label"
               echo '```'
               echo "$body"
               echo '```'
@@ -37,7 +39,6 @@ jobs:
                 FAILED="$FAILED $label($code)"
               fi
             }
-            FAILED=""
             check "GET /health" "$BASE/health"
             check "GET /status" "$BASE/status"
             check "GET / (root)" "$BASE/"
@@ -47,8 +48,18 @@ jobs:
             check "GET /memory" "$BASE/memory"
             check "GET /skills" "$BASE/skills"
             if [ -n "$FAILED" ]; then
+              echo "## ❌ Failed endpoints:$FAILED"
+              echo ""
               echo "::error::Failed endpoints:$FAILED"
               exit 1
             fi
-            echo "✅ All endpoints responded successfully."
-          } >> "$GITHUB_STEP_SUMMARY"
+            echo "## ✅ All endpoints responded successfully."
+          } > "$RESULT"
+
+          cat "$RESULT"
+
+          git config user.name "smoke-test"
+          git config user.email "smoke-test@github.actions.local"
+          git add "$RESULT"
+          git commit -m "smoke-test: cloud backend results" || echo "no changes to commit"
+          git push
