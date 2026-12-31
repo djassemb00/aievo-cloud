@@ -391,13 +391,18 @@ class SupabaseBackend(StorageBackend):
         tokens = [t for t in query.replace('"', " ").split() if t]
         if not tokens:
             return self.recent(limit, kind)
-        # ILIKE wildcards (%) must be URL-encoded as %25 in the query string.
-        conditions = [f"text=ilike.%25{urllib.parse.quote(token)}%25" for token in tokens]
+        # Build ILIKE conditions with raw tokens; urlencode handles all encoding.
+        conditions = [f"text=ilike.%{token}%" for token in tokens]
         select = "id,text,kind,source,tags,created_at,metadata"
-        path = f"{self._table}?select={select}"
+        params = {
+            "select": select,
+            "or": "(" + ",".join(conditions) + ")",
+            "order": "created_at.desc",
+            "limit": str(limit),
+        }
         if kind:
-            path += f"&kind=eq.{kind}"
-        path += "&or=(" + ", ".join(conditions) + f")&order=created_at.desc&limit={limit}"
+            params["kind"] = f"eq.{kind}"
+        path = f"{self._table}?" + urllib.parse.urlencode(params, safe="(),%")
         return self._rows_to_memories(self._request("GET", path))
 
     def recall(self, query, limit=8):
