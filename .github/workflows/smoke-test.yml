@@ -9,9 +9,13 @@ jobs:
   check-cloud:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Check cloud backend endpoints
         env:
           BASE: https://aievo-cloud.vercel.app
+          SB_URL: https://yvmrswwweyoddalpzoia.supabase.co
+          SB_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl2bXJzd3d3ZXlvZGRhbHB6b2lhIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5ODczNzc3NiwiZXhwIjoyMTE0MzEzNzc2fQ.RF1Z32l8-4h_V6sNXjcaPvbNupa_0JRezyh5WhF-Z90
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           RESULT="smoke-test-result.md"
@@ -40,6 +44,13 @@ jobs:
             echo "# Cloud backend smoke test"
             echo ""
             echo "Run: \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\`"
+            echo ""
+            echo "## Direct Supabase REST test"
+            echo '```'
+            curl -sS -m 60 -w '\nHTTP=%{http_code}\n' \
+              -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" \
+              "$SB_URL/rest/v1/evo_state?select=key,value"
+            echo '```'
             echo ""
             check "GET /health" "$BASE/health"
             check "GET /status" "$BASE/status"
