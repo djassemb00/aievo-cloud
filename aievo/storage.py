@@ -377,9 +377,9 @@ class SupabaseBackend(StorageBackend):
     def recent(self, limit=10, kind=None):
         select = "id,text,kind,source,tags,created_at,metadata"
         if kind:
-            path = f"{self._table}?select={select}&kind=eq.{kind}&order=created_at.desc.limit={limit}"
+            path = f"{self._table}?select={select}&kind=eq.{kind}&order=created_at.desc&limit={limit}"
         else:
-            path = f"{self._table}?select={select}&order=created_at.desc.limit={limit}"
+            path = f"{self._table}?select={select}&order=created_at.desc&limit={limit}"
         return self._rows_to_memories(self._request("GET", path))
 
     def search(self, query, limit=10, kind=None):
@@ -392,7 +392,7 @@ class SupabaseBackend(StorageBackend):
         path = f"{self._table}?select={select}"
         if kind:
             path += f"&kind=eq.{kind}"
-        path += "&or=(" + ", ".join(conditions) + f")&order=created_at.desc.limit={limit}"
+        path += "&or=(" + ", ".join(conditions) + f")&order=created_at.desc&limit={limit}"
         return self._rows_to_memories(self._request("GET", path))
 
     def recall(self, query, limit=8):
@@ -433,7 +433,7 @@ class SupabaseBackend(StorageBackend):
         return self._request(
             "GET",
             f"{self._corrections_table}?select=id,original,corrected,reason,created_at"
-            f"&order=created_at.desc.limit={limit}",
+            f"&order=created_at.desc&limit={limit}",
         )
 
     # -- skills --------------------------------------------------------- #
@@ -494,7 +494,7 @@ class SupabaseBackend(StorageBackend):
         return self._request(
             "GET",
             f"evo_commands?select=id,device_id,type,payload,status,result,created_at,acknowledged_at"
-            f"&device_id=eq.{device_id}&status=eq.pending&order=created_at.asc.limit={limit}",
+            f"&device_id=eq.{device_id}&status=eq.pending&order=created_at.asc&limit={limit}",
         )
 
     def acknowledge_command(self, command_id, status="executed", result=""):
@@ -518,8 +518,8 @@ class SupabaseBackend(StorageBackend):
     def list_commands(self, limit=20, status=None):
         select = "id,device_id,type,payload,status,result,created_at,acknowledged_at"
         if status:
-            return self._request("GET", f"evo_commands?select={select}&status=eq.{status}&order=created_at.desc.limit={limit}")
-        return self._request("GET", f"evo_commands?select={select}&order=created_at.desc.limit={limit}")
+            return self._request("GET", f"evo_commands?select={select}&status=eq.{status}&order=created_at.desc&limit={limit}")
+        return self._request("GET", f"evo_commands?select={select}&order=created_at.desc&limit={limit}")
 
     # -- device registry ------------------------------------------------ #
     def register_device(self, device_id, name="", platform="unknown"):
