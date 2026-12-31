@@ -387,22 +387,20 @@ class SupabaseBackend(StorageBackend):
         return self._rows_to_memories(self._request("GET", path))
 
     def search(self, query, limit=10, kind=None):
-        # PostgREST has no FTS5; use ILIKE per token as a portable text filter.
-        tokens = [t for t in query.replace('"', " ").split() if t]
-        if not tokens:
+        # PostgREST has no FTS5; use a single ILIKE on the full query text.
+        cleaned = query.replace('"', " ").strip()
+        if not cleaned:
             return self.recent(limit, kind)
-        # PostgREST ilike uses * as the wildcard (converted to % in PostgreSQL).
-        conditions = [f"text=ilike.*{token}*" for token in tokens]
         select = "id,text,kind,source,tags,created_at,metadata"
         params = {
             "select": select,
-            "or": "(" + ",".join(conditions) + ")",
+            "text": f"ilike.*{cleaned}*",
             "order": "created_at.desc",
             "limit": str(limit),
         }
         if kind:
             params["kind"] = f"eq.{kind}"
-        path = f"{self._table}?" + urllib.parse.urlencode(params, safe="(),*")
+        path = f"{self._table}?" + urllib.parse.urlencode(params, safe="*")
         return self._rows_to_memories(self._request("GET", path))
 
     def recall(self, query, limit=8):
