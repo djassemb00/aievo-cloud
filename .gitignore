@@ -20,4 +20,12 @@ runtime/
 # OS / editor
 .DS_Store
 .idea/
+
+# Android build artifacts
+.gradle/
+local.properties
+app/build/
+build/
+*.iml
+.cxx/
 models/

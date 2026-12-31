@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:padding="16dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="top">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/app_name"
+            android:textSize="24sp"
+            android:textStyle="bold"
+            android:textColor="@color/purple_700"
+            android:layout_marginBottom="12dp" />
+
+        <!-- Connection status -->
+        <TextView
+            android:id="@+id/tvStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/offline"
+            android:textSize="14sp"
+            android:textColor="@color/text_secondary"
+            android:layout_marginBottom="8dp" />
+
+        <!-- Brain / status -->
+        <TextView
+            android:id="@+id/tvBrain"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/brain"
+            android:textSize="14sp"
+            android:background="@color/surface"
+            android:padding="12dp"
+            android:layout_marginBottom="8dp" />
+
+        <!-- Memory -->
+        <TextView
+            android:id="@+id/tvMemory"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/memory"
+            android:textSize="13sp"
+            android:background="@color/surface"
+            android:padding="12dp"
+            android:layout_marginBottom="8dp" />
+
+        <!-- Commands -->
+        <TextView
+            android:id="@+id/tvCommands"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/commands"
+            android:textSize="13sp"
+            android:background="@color/surface"
+            android:padding="12dp"
+            android:layout_marginBottom="8dp" />
+
+        <!-- Think -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/ask"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp" />
+
+        <EditText
+            android:id="@+id/etPrompt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/prompt_hint"
+            android:inputType="textMultiLine"
+            android:minLines="2"
+            android:gravity="top"
+            android:background="@color/surface"
+            android:padding="10dp"
+            android:layout_marginBottom="8dp" />
+
+        <Button
+            android:id="@+id/btnSend"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/send"
+            android:layout_marginBottom="8dp" />
+
+        <TextView
+            android:id="@+id/tvThink"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textSize="13sp"
+            android:background="@color/surface"
+            android:padding="12dp"
+            android:layout_marginBottom="8dp" />
+
+        <!-- Controls -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="8dp">
+
+            <Button
+                android:id="@+id/btnRefresh"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/refresh" />
+
+            <Button
+                android:id="@+id/btnHeartbeat"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/register_device" />
+
+            <Button
+                android:id="@+id/btnPoll"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/commands" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textSize="12sp"
+            android:textColor="@color/text_secondary" />
+
+    </LinearLayout>
+</ScrollView>

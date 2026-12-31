@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">AI EVO</string>
+    <string name="status">الحالة</string>
+    <string name="brain">العقل</string>
+    <string name="memory">الذاكرة</string>
+    <string name="commands">الأوامر</string>
+    <string name="ask">سؤال النواة</string>
+    <string name="prompt_hint">اكتب سؤالك هنا...</string>
+    <string name="send">إرسال</string>
+    <string name="register_device">تسجيل الجهاز</string>
+    <string name="refresh">تحديث</string>
+    <string name="online">متصل</string>
+    <string name="offline">غير متصل</string>
+    <string name="no_commands">لا توجد أوامر معلقة</string>
+    <string name="settings">الإعدادات</string>
+    <string name="server_url">عنوان الخادم</string>
+</resources>
