@@ -11,6 +11,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.djb.aievo.R
+import com.djb.aievo.model.Command
+import com.djb.aievo.model.MemoryResponse
+import com.djb.aievo.model.StatusResponse
+import com.djb.aievo.model.ThinkResponse
 import com.djb.aievo.viewmodel.AievoViewModel
 import kotlinx.coroutines.launch
 

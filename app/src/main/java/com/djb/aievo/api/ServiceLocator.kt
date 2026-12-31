@@ -19,7 +19,7 @@ object ServiceLocator {
             .build()
 
         return Retrofit.Builder()
-            .baseUrl(baseUrl.if { it.endsWith("/") } else "$baseUrl/")
+            .baseUrl(if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/")
             .client(client)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
