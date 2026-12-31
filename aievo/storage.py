@@ -402,7 +402,7 @@ class SupabaseBackend(StorageBackend):
         }
         if kind:
             params["kind"] = f"eq.{kind}"
-        path = f"{self._table}?" + urllib.parse.urlencode(params, safe="(),%")
+        path = f"{self._table}?" + urllib.parse.urlencode(params, safe="(),")
         return self._rows_to_memories(self._request("GET", path))
 
     def recall(self, query, limit=8):
