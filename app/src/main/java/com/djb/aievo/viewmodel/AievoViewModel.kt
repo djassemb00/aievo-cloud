@@ -121,8 +121,6 @@ class AievoViewModel(
         }
     }
 
-    val deviceId: String get() = deviceId
-
     companion object {
         fun factory(context: Context): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
