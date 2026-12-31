@@ -169,16 +169,19 @@ def skills():
 @app.post("/think", dependencies=[Depends(require_api_token)])
 def think(request: ThinkRequest):
     """Reason over a prompt, grounded in memory."""
-    result = _require_core().think(request.prompt, use_memory=request.use_memory)
-    return {
-        "cycle_id": result.cycle_id,
-        "response": result.response,
-        "provider": result.provider,
-        "model": result.model,
-        "sources": result.sources,
-        "skill_applied": result.skill_applied,
-        "grounded": bool(result.sources),
-    }
+    try:
+        result = _require_core().think(request.prompt, use_memory=request.use_memory)
+        return {
+            "cycle_id": result.cycle_id,
+            "response": result.response,
+            "provider": result.provider,
+            "model": result.model,
+            "sources": result.sources,
+            "skill_applied": result.skill_applied,
+            "grounded": bool(result.sources),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"think error: {type(exc).__name__}: {exc}") from exc
 
 
 @app.post("/forecast", dependencies=[Depends(require_api_token)])
