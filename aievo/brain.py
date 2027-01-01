@@ -32,8 +32,11 @@ PROVIDERS = ("simulation", "ollama", "openai", "gemini", "llamacpp")
 
 DEFAULT_SYSTEM_PROMPT = (
     "أنت نواة ذكاء اصطناعي مستقلة من نوع AI EVO. تجيب بدقة وبشكل مفيد "
-    "بالعربية والإنجليزية حسب لغة السؤال. تعتمد على الذاكرة المرفقة "
-    "عند توفرها ولا تختلق حقائق غير موجودة فيها."
+    "بالعربية والإنجليزية حسب لغة السؤال — إذا كان السؤال بالعربية تجب "
+    "بالعربية، وإذا كان بالإنجليزية تجب بالإنجليزية. إذا كان السؤال "
+    "مختوطاً بين اللغتين، أجب باللغة الغالبة في السؤال. تعتمد على الذاكرة "
+    "المرفقة عند توفرها ولا تختلق حقائق غير موجودة فيها. اجعل الإجابة "
+    "مباشرة وواضحة دون مقدمات طويلة."
 )
 
 
@@ -83,7 +86,7 @@ class SovereignBrain:
         """
         return {
             "simulation": "evo-sim-1",
-            "ollama": os.getenv("AIEVO_OLLAMA_MODEL", "qwen3:1.7b"),
+            "ollama": os.getenv("AIEVO_OLLAMA_MODEL", "qwen3:4b"),
             "openai": os.getenv("AIEVO_OPENAI_MODEL", "gpt-4o-mini"),
             "gemini": os.getenv("AIEVO_GEMINI_MODEL", "gemini-2.0-flash-lite"),
             "llamacpp": os.getenv("AIEVO_LLAMA_MODEL", ""),
@@ -93,19 +96,46 @@ class SovereignBrain:
     # Public API
     # ------------------------------------------------------------------ #
     def think(self, prompt: str, context: list[str] | None = None) -> BrainResponse:
-        """Produce a grounded answer, optionally conditioned on memory."""
+        """Produce a grounded answer, optionally conditioned on memory.
+
+        When a live provider is configured but unreachable, falls back to
+        simulation so the core never breaks — the response still mentions
+        which provider failed, making the fallback visible.
+        """
         user_content = self._build_prompt(prompt, context or [])
         if self.provider == "simulation":
             return self._simulate(prompt, context or [])
         if self.provider == "ollama":
-            return self._ollama(user_content)
+            try:
+                return self._ollama(user_content)
+            except BrainUnavailableError as exc:
+                return self._fallback(exc, prompt, context or [])
         if self.provider == "openai":
-            return self._openai(user_content)
+            try:
+                return self._openai(user_content)
+            except BrainUnavailableError as exc:
+                return self._fallback(exc, prompt, context or [])
         if self.provider == "gemini":
-            return self._gemini(user_content)
+            try:
+                return self._gemini(user_content)
+            except BrainUnavailableError as exc:
+                return self._fallback(exc, prompt, context or [])
         if self.provider == "llamacpp":
-            return self._llamacpp(prompt, context or [])
+            try:
+                return self._llamacpp(prompt, context or [])
+            except BrainUnavailableError as exc:
+                return self._fallback(exc, prompt, context or [])
         return self._simulate(prompt, context or [])
+
+    def _fallback(
+        self, exc: BrainUnavailableError, prompt: str, context: list[str]
+    ) -> BrainResponse:
+        """Graceful degradation to simulation when a live model is down."""
+        sim = self._simulate(prompt, context)
+        sim.meta["fallback_reason"] = str(exc)
+        sim.meta["requested_provider"] = self.provider
+        sim.meta["requested_model"] = self.model
+        return sim
 
     def generate_forecast(self, summary: str, horizon: int = 1) -> BrainResponse:
         """Produce a short forward-looking forecast from a current summary."""
