@@ -93,9 +93,14 @@ class SingularityCore:
     # ------------------------------------------------------------------ #
     def _load_state(self) -> EvolutionState:
         data = self.storage.load_state() or {}
-        if data:
-            return EvolutionState(**{k: data.get(k) for k in EvolutionState.__dataclass_fields__})
-        return EvolutionState()
+        if not data:
+            return EvolutionState()
+        # Ensure every field has a value — missing keys or None values
+        # (e.g. from an older state blob) fall back to the dataclass default.
+        fields = EvolutionState.__dataclass_fields__
+        clean = {k: (v if v is not None else fields[k].default) for k, v in
+                 ((k, data.get(k)) for k in fields)}
+        return EvolutionState(**clean)
 
     def _save_state(self) -> None:
         self.state.updated_at = time.time()
