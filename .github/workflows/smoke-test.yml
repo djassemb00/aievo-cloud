@@ -57,7 +57,8 @@ jobs:
             check "GET /health" "$BASE/health"
             check "GET /status" "$BASE/status"
             check "GET / (root)" "$BASE/"
-            check "POST /think" -X POST "$BASE/think" -H "Content-Type: application/json" -d '{"prompt":"مرحبا، ما هو AI EVO؟","use_memory":false}'
+            check "POST /think (no memory)" -X POST "$BASE/think" -H "Content-Type: application/json" -d '{"prompt":"مرحبا، ما هو AI EVO؟","use_memory":false}'
+            check "POST /think (with memory)" -X POST "$BASE/think" -H "Content-Type: application/json" -d '{"prompt":"مرحبا، ما هو AI EVO؟","use_memory":true}'
             check "POST /devices/register" -X POST "$BASE/devices/register" -H "Content-Type: application/json" -d '{"device_id":"smoke-test","name":"ci","platform":"ci"}'
             check "GET /commands/poll" "$BASE/commands/poll?device_id=smoke-test"
             check "GET /memory" "$BASE/memory"
